@@ -1,0 +1,958 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>学霸 AI 智能错题本 - 单机版</title>
+    <!-- 引入 Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- 引入 FontAwesome 图标 -->
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+    <!-- 引入 Google Fonts Inter -->
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+    <!-- 引入 KaTeX 用于渲染数学公式 -->
+    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.8/dist/katex.min.css">
+    <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.8/dist/katex.min.js"></script>
+    <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.8/dist/contrib/auto-render.min.js"></script>
+
+    <style>
+        body {
+            font-family: 'Inter', -apple-system, BlinkMacSystemFont, "PingFang SC", "Microsoft YaHei", sans-serif;
+            background-color: #f8fafc;
+        }
+        /* 自定义滚动条 */
+        ::-webkit-scrollbar { width: 6px; height: 6px; }
+        ::-webkit-scrollbar-track { background: #f1f5f9; }
+        ::-webkit-scrollbar-thumb { background: #cbd5e1; border-radius: 3px; }
+        ::-webkit-scrollbar-thumb:hover { background: #94a3b8; }
+
+        /* 打印专属样式：隐藏无关UI，只保留A4试卷排版 */
+        @media print {
+            body * { visibility: hidden; }
+            #print-area, #print-area * { visibility: visible; }
+            #print-area {
+                position: absolute;
+                left: 0;
+                top: 0;
+                width: 100%;
+                background: white !important;
+                padding: 0 !important;
+                margin: 0 !important;
+            }
+            .no-print { display: none !important; }
+            .page-break { page-break-inside: avoid; }
+        }
+    </style>
+</head>
+<body class="text-slate-800 antialiased min-h-screen flex flex-col">
+
+    <!-- 顶部导航栏 -->
+    <header class="bg-white border-b border-slate-200 sticky top-0 z-30 shadow-sm no-print">
+        <div class="max-w-6xl mx-auto px-4 sm:px-6 h-16 flex items-center justify-between">
+            <div class="flex items-center space-x-3">
+                <div class="w-10 h-10 bg-indigo-600 rounded-xl flex items-center justify-center text-white shadow-md shadow-indigo-200">
+                    <i class="fa-solid fa-graduation-cap text-xl"></i>
+                </div>
+                <div>
+                    <h1 class="font-bold text-lg text-slate-900 leading-tight">学霸 AI 错题本</h1>
+                    <p class="text-xs text-slate-500">Local-First 单机隐私版</p>
+                </div>
+            </div>
+
+            <!-- 导航切换标签 -->
+            <nav class="hidden md:flex space-x-2 bg-slate-100 p-1 rounded-xl">
+                <button onclick="switchTab('list')" id="tab-list" class="tab-btn px-4 py-1.5 rounded-lg text-sm font-medium bg-white text-indigo-600 shadow-sm transition">
+                    <i class="fa-solid fa-book-open mr-1.5"></i>错题库 (<span id="total-count">0</span>)
+                </button>
+                <button onclick="switchTab('review')" id="tab-review" class="tab-btn px-4 py-1.5 rounded-lg text-sm font-medium text-slate-600 hover:text-slate-900 transition">
+                    <i class="fa-solid fa-brain mr-1.5"></i>今日复习 <span id="review-badge" class="ml-1 bg-rose-500 text-white text-xs px-1.5 py-0.5 rounded-full">0</span>
+                </button>
+                <button onclick="switchTab('print')" id="tab-print" class="tab-btn px-4 py-1.5 rounded-lg text-sm font-medium text-slate-600 hover:text-slate-900 transition">
+                    <i class="fa-solid fa-print mr-1.5"></i>生成周末卷
+                </button>
+            </nav>
+
+            <!-- 右侧操作区 -->
+            <div class="flex items-center space-x-2">
+                <button onclick="openSettingsModal()" class="p-2.5 text-slate-500 hover:text-indigo-600 hover:bg-slate-100 rounded-xl transition" title="AI接口与数据备份">
+                    <i class="fa-solid fa-gear text-lg"></i>
+                </button>
+                <button onclick="openAddModal()" class="bg-indigo-600 hover:bg-indigo-700 text-white px-4 py-2 rounded-xl text-sm font-medium shadow-sm shadow-indigo-200 flex items-center transition">
+                    <i class="fa-solid fa-plus mr-1.5"></i> 录入错题
+                </button>
+            </div>
+        </div>
+
+        <!-- 移动端底部导航栏 -->
+        <div class="md:hidden flex border-t border-slate-100 bg-white">
+            <button onclick="switchTab('list')" id="mob-tab-list" class="flex-1 py-2.5 text-center text-xs font-medium text-indigo-600 border-b-2 border-indigo-600">
+                <i class="fa-solid fa-book-open block text-base mb-0.5"></i>错题库
+            </button>
+            <button onclick="switchTab('review')" id="mob-tab-review" class="flex-1 py-2.5 text-center text-xs font-medium text-slate-500">
+                <i class="fa-solid fa-brain block text-base mb-0.5"></i>今日复习
+            </button>
+            <button onclick="switchTab('print')" id="mob-tab-print" class="flex-1 py-2.5 text-center text-xs font-medium text-slate-500">
+                <i class="fa-solid fa-print block text-base mb-0.5"></i>周末打印卷
+            </button>
+        </div>
+    </header>
+
+    <!-- 全局提示消息框 (替代 alert) -->
+    <div id="toast-container" class="fixed bottom-5 right-5 z-50 flex flex-col space-y-2 pointer-events-none no-print"></div>
+
+    <!-- 主内容区域 -->
+    <main class="flex-1 max-w-6xl w-full mx-auto px-4 sm:px-6 py-6">
+
+        <!-- 视图 1：错题库列表 -->
+        <section id="view-list" class="space-y-6">
+            <!-- 筛选与搜索栏 -->
+            <div class="bg-white p-4 rounded-2xl shadow-sm border border-slate-200/80 flex flex-col sm:flex-row gap-3 justify-between items-center">
+                <div class="flex flex-wrap gap-2 w-full sm:w-auto">
+                    <select id="filter-subject" onchange="renderMistakes()" class="bg-slate-50 border border-slate-200 text-slate-700 text-sm rounded-xl px-3 py-2 focus:outline-none focus:ring-2 focus:ring-indigo-500">
+                        <option value="ALL">全部学科</option>
+                        <option value="数学">数学</option>
+                        <option value="物理">物理</option>
+                        <option value="英语">英语</option>
+                        <option value="语文">语文</option>
+                        <option value="化学">化学</option>
+                    </select>
+                    <select id="filter-status" onchange="renderMistakes()" class="bg-slate-50 border border-slate-200 text-slate-700 text-sm rounded-xl px-3 py-2 focus:outline-none focus:ring-2 focus:ring-indigo-500">
+                        <option value="ALL">全部状态</option>
+                        <option value="UNMASTERED">待攻克</option>
+                        <option value="MASTERED">已掌握</option>
+                    </select>
+                </div>
+                <div class="relative w-full sm:w-64">
+                    <i class="fa-solid fa-search absolute left-3.5 top-3 text-slate-400 text-sm"></i>
+                    <input type="text" id="search-input" oninput="renderMistakes()" placeholder="搜索知识点、题干..." class="w-full bg-slate-50 border border-slate-200 text-sm rounded-xl pl-9 pr-4 py-2 focus:outline-none focus:ring-2 focus:ring-indigo-500">
+                </div>
+            </div>
+
+            <!-- 错题卡片网格 -->
+            <div id="mistakes-grid" class="grid grid-cols-1 md:grid-cols-2 gap-5">
+                <!-- 动态渲染错题卡片 -->
+            </div>
+        </section>
+
+        <!-- 视图 2：艾宾浩斯今日复习模式 -->
+        <section id="view-review" class="hidden max-w-3xl mx-auto space-y-6">
+            <div class="bg-gradient-to-r from-indigo-600 to-violet-600 rounded-2xl p-6 text-white shadow-lg">
+                <h2 class="text-xl font-bold mb-1">🎯 艾宾浩斯智能抗遗忘复习</h2>
+                <p class="text-indigo-100 text-sm">不要直接看答案！尝试先看【苏格拉底提示】，在草稿纸上独立推演一遍。</p>
+            </div>
+
+            <div id="review-container">
+                <!-- 动态渲染复习卡片 -->
+            </div>
+        </section>
+
+        <!-- 视图 3：一键生成周末 A4 打印试卷 -->
+        <section id="view-print" class="hidden space-y-6">
+            <div class="bg-white p-5 rounded-2xl shadow-sm border border-slate-200 flex flex-col sm:flex-row justify-between items-center gap-4 no-print">
+                <div>
+                    <h2 class="font-bold text-slate-900 text-lg">周末错题重练卷（A4 排版）</h2>
+                    <p class="text-sm text-slate-500">自动隐藏解析与提示，留出充足草稿空间，适合打印给孩子限时测试。</p>
+                </div>
+                <div class="flex items-center space-x-3">
+                    <label class="flex items-center space-x-2 text-sm text-slate-700 cursor-pointer">
+                        <input type="checkbox" id="print-include-variant" checked onchange="renderPrintView()" class="rounded text-indigo-600 focus:ring-indigo-500">
+                        <span>包含 AI 变式题</span>
+                    </label>
+                    <button onclick="window.print()" class="bg-emerald-600 hover:bg-emerald-700 text-white px-5 py-2.5 rounded-xl text-sm font-medium shadow-sm flex items-center transition">
+                        <i class="fa-solid fa-print mr-2"></i> 立即打印 / 存为 PDF
+                    </button>
+                </div>
+            </div>
+
+            <!-- A4 纸张模拟预览区 -->
+            <div id="print-area" class="bg-white p-8 sm:p-12 rounded-2xl shadow-sm border border-slate-200 max-w-4xl mx-auto">
+                <div class="border-b-2 border-slate-800 pb-4 mb-6 text-center">
+                    <h1 class="text-2xl font-bold text-slate-900 tracking-wider">周末错题攻克与变式训练卷</h1>
+                    <div class="flex justify-center space-x-8 mt-3 text-sm text-slate-600">
+                        <span>姓名：_____________</span>
+                        <span>日期：____年__月__日</span>
+                        <span>用时：_____分钟</span>
+                        <span>得分：_______</span>
+                    </div>
+                </div>
+                <div id="print-questions-list" class="space-y-8">
+                    <!-- 动态生成打印题目 -->
+                </div>
+            </div>
+        </section>
+
+    </main>
+
+    <!-- 弹窗 1：录入新错题 (支持图片上传 + AI模拟/真实解析) -->
+    <div id="add-modal" class="fixed inset-0 bg-slate-900/50 backdrop-blur-sm z-40 hidden flex items-center justify-center p-4 overflow-y-auto">
+        <div class="bg-white rounded-2xl max-w-2xl w-full shadow-2xl border border-slate-100 overflow-hidden my-8">
+            <div class="px-6 py-4 border-b border-slate-100 flex justify-between items-center bg-slate-50/50">
+                <h3 class="font-bold text-lg text-slate-800"><i class="fa-solid fa-camera text-indigo-600 mr-2"></i>录入新错题</h3>
+                <button onclick="closeAddModal()" class="text-slate-400 hover:text-slate-600 p-1"><i class="fa-solid fa-xmark text-xl"></i></button>
+            </div>
+            
+            <div class="p-6 space-y-4 max-h-[80vh] overflow-y-auto">
+                <!-- 图片上传区域 -->
+                <div>
+                    <label class="block text-sm font-medium text-slate-700 mb-1.5">1. 拍照或上传错题图片 (支持自动压缩)</label>
+                    <div class="border-2 border-dashed border-slate-300 rounded-xl p-4 text-center hover:border-indigo-400 transition cursor-pointer relative bg-slate-50" onclick="document.getElementById('image-upload').click()">
+                        <input type="file" id="image-upload" accept="image/*" class="hidden" onchange="handleImageUpload(event)">
+                        <div id="upload-placeholder" class="py-4">
+                            <i class="fa-solid fa-cloud-arrow-up text-3xl text-indigo-400 mb-2"></i>
+                            <p class="text-sm text-slate-600 font-medium">点击选择照片，或直接拖拽图片到这里</p>
+                            <p class="text-xs text-slate-400 mt-1">系统会自动压缩图片体积，保护本地存储空间</p>
+                        </div>
+                        <img id="image-preview" class="hidden max-h-48 mx-auto rounded-lg shadow-sm" alt="错题预览">
+                    </div>
+                </div>
+
+                <!-- AI 智能识别按钮 -->
+                <div class="flex items-center justify-between bg-indigo-50/80 p-3.5 rounded-xl border border-indigo-100">
+                    <div class="flex items-center space-x-2.5">
+                        <i class="fa-solid fa-wand-magic-sparkles text-indigo-600 text-lg"></i>
+                        <div>
+                            <p class="text-sm font-semibold text-indigo-950">AI 智能诊断与变式生成</p>
+                            <p class="text-xs text-indigo-700" id="ai-mode-hint">当前为内置演示模式（可在设置中填入真实 API Key）</p>
+                        </div>
+                    </div>
+                    <button type="button" onclick="triggerAIDiagnosis()" id="ai-analyze-btn" class="bg-indigo-600 hover:bg-indigo-700 text-white px-3.5 py-2 rounded-lg text-xs font-medium shadow-sm transition flex items-center">
+                        <span>一键 AI 分析</span>
+                    </button>
+                </div>
+
+                <!-- 基础信息表单 -->
+                <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                    <div>
+                        <label class="block text-xs font-medium text-slate-600 mb-1">学科</label>
+                        <select id="input-subject" class="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 text-sm">
+                            <option value="数学">数学</option>
+                            <option value="物理">物理</option>
+                            <option value="英语">英语</option>
+                            <option value="语文">语文</option>
+                            <option value="化学">化学</option>
+                        </select>
+                    </div>
+                    <div>
+                        <label class="block text-xs font-medium text-slate-600 mb-1">核心知识点标签</label>
+                        <input type="text" id="input-tag" placeholder="如：一元二次方程" class="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 text-sm">
+                    </div>
+                    <div>
+                        <label class="block text-xs font-medium text-slate-600 mb-1">错误原因</label>
+                        <select id="input-reason" class="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 text-sm">
+                            <option value="概念/公式不清">概念/公式不清</option>
+                            <option value="审题漏看条件">审题漏看条件</option>
+                            <option value="计算粗心失误">计算粗心失误</option>
+                            <option value="缺乏解题思路/辅助线">缺乏解题思路</option>
+                        </select>
+                    </div>
+                </div>
+
+                <!-- 题干文本 (支持 LaTeX) -->
+                <div>
+                    <label class="block text-xs font-medium text-slate-600 mb-1">题干文字 (支持 LaTeX 公式，如 $x^2 + 2x - 3 = 0$)</label>
+                    <textarea id="input-content" rows="3" placeholder="输入或由 AI 自动识别题干文字..." class="w-full bg-slate-50 border border-slate-200 rounded-xl p-3 text-sm focus:ring-2 focus:ring-indigo-500 focus:outline-none"></textarea>
+                </div>
+
+                <!-- 苏格拉底分步提示 -->
+                <div>
+                    <label class="block text-xs font-medium text-emerald-700 mb-1"><i class="fa-solid fa-lightbulb mr-1"></i>苏格拉底启发提示 (引导孩子思考，不直接给答案)</label>
+                    <textarea id="input-hint" rows="2" placeholder="例如：第一步先观察判别式 $\Delta$ 的符号，想想看方程有几个实数根？" class="w-full bg-emerald-50/40 border border-emerald-200 rounded-xl p-3 text-sm focus:ring-2 focus:ring-emerald-500 focus:outline-none"></textarea>
+                </div>
+
+                <!-- 详细解析与答案 -->
+                <div>
+                    <label class="block text-xs font-medium text-slate-600 mb-1">标准解析与答案 (复习时默认折叠)</label>
+                    <textarea id="input-answer" rows="2" placeholder="输入详细解题步骤和最终答案..." class="w-full bg-slate-50 border border-slate-200 rounded-xl p-3 text-sm focus:ring-2 focus:ring-indigo-500 focus:outline-none"></textarea>
+                </div>
+
+                <!-- 举一反三变式题 -->
+                <div>
+                    <label class="block text-xs font-medium text-violet-700 mb-1"><i class="fa-solid fa-code-branch mr-1"></i>AI 举一反三变式题 (巩固同考点)</label>
+                    <textarea id="input-variant" rows="2" placeholder="AI 自动生成的同类型变式练习题..." class="w-full bg-violet-50/40 border border-violet-200 rounded-xl p-3 text-sm focus:ring-2 focus:ring-violet-500 focus:outline-none"></textarea>
+                </div>
+            </div>
+
+            <div class="px-6 py-4 border-t border-slate-100 bg-slate-50 flex justify-end space-x-3">
+                <button onclick="closeAddModal()" class="px-4 py-2 rounded-xl text-sm font-medium text-slate-600 hover:bg-slate-200/70 transition">取消</button>
+                <button onclick="saveMistake()" class="px-5 py-2 rounded-xl text-sm font-medium bg-indigo-600 hover:bg-indigo-700 text-white shadow-sm transition">保存到错题本</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- 弹窗 2：设置与数据备份 (JSON 导入导出 + API 配置) -->
+    <div id="settings-modal" class="fixed inset-0 bg-slate-900/50 backdrop-blur-sm z-40 hidden flex items-center justify-center p-4">
+        <div class="bg-white rounded-2xl max-w-md w-full shadow-2xl border border-slate-100 overflow-hidden">
+            <div class="px-6 py-4 border-b border-slate-100 flex justify-between items-center">
+                <h3 class="font-bold text-lg text-slate-800"><i class="fa-solid fa-sliders text-indigo-600 mr-2"></i>系统设置与数据安全</h3>
+                <button onclick="closeSettingsModal()" class="text-slate-400 hover:text-slate-600"><i class="fa-solid fa-xmark text-xl"></i></button>
+            </div>
+            <div class="p-6 space-y-5">
+                <!-- 大模型 API 设置 -->
+                <div class="space-y-2">
+                    <h4 class="text-sm font-bold text-slate-800">1. 接入真实大模型 API (可选)</h4>
+                    <p class="text-xs text-slate-500">支持 OpenAI 格式接口（如 DeepSeek / 通义千问 / OpenAI）。不填则使用内置智能演示模板。</p>
+                    <input type="text" id="setting-api-url" placeholder="接口地址 (默认: https://api.openai.com/v1)" class="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 text-xs">
+                    <input type="password" id="setting-api-key" placeholder="输入您的 API Key (sk-...)" class="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 text-xs">
+                    <input type="text" id="setting-api-model" placeholder="模型名称 (如: gpt-4o-mini 或 qwen-vl-max)" class="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 text-xs">
+                    <button onclick="saveAPISettings()" class="w-full bg-slate-800 hover:bg-slate-900 text-white py-2 rounded-xl text-xs font-medium transition">保存 API 配置</button>
+                </div>
+
+                <hr class="border-slate-100">
+
+                <!-- 单机数据备份 -->
+                <div class="space-y-2">
+                    <h4 class="text-sm font-bold text-slate-800">2. 单机数据备份与迁移</h4>
+                    <p class="text-xs text-slate-500">单机版数据存储在当前浏览器中。建议每周导出一次备份文件，防止清理缓存丢失，也可发给孩子平板导入。</p>
+                    <div class="grid grid-cols-2 gap-3 pt-1">
+                        <button onclick="exportData()" class="bg-indigo-50 hover:bg-indigo-100 text-indigo-700 py-2.5 rounded-xl text-xs font-semibold flex items-center justify-center transition">
+                            <i class="fa-solid fa-download mr-1.5"></i> 导出备份 (.json)
+                        </button>
+                        <button onclick="document.getElementById('import-file').click()" class="bg-emerald-50 hover:bg-emerald-100 text-emerald-700 py-2.5 rounded-xl text-xs font-semibold flex items-center justify-center transition">
+                            <i class="fa-solid fa-upload mr-1.5"></i> 恢复/导入数据
+                        </button>
+                        <input type="file" id="import-file" accept=".json" class="hidden" onchange="importData(event)">
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        // ==========================================
+        // 1. 状态管理与预置学霸示范数据
+        // ==========================================
+        const STORAGE_KEY = 'xueba_ai_mistakes_v1';
+        const SETTINGS_KEY = 'xueba_ai_settings_v1';
+
+        // 首次打开时提供的内置示范错题，方便家长和孩子立即体验
+        const defaultMistakes = [
+            {
+                id: 'demo-1',
+                subject: '数学',
+                tag: '二次函数与一元二次方程',
+                reason: '审题漏看条件',
+                content: '已知关于 $x$ 的方程 $(k-1)x^2 - 2x + 1 = 0$ 有两个不相等的实数根，求实数 $k$ 的取值范围。',
+                hint: '注意题目说的是“方程”而不是“一元二次方程”，但如果它有两个不相等的实数根，二次项系数 $k-1$ 能等于 $0$ 吗？另外别忘了判别式 $\\Delta > 0$ 哦！',
+                answer: '解：因为方程有两个不相等的实数根，所以它必须是一元二次方程，即 $k - 1 \\neq 0 \\Rightarrow k \\neq 1$。\\n同时判别式 $\\Delta = (-2)^2 - 4(k-1)\\times 1 > 0 \\Rightarrow 4 - 4k + 4 > 0 \\Rightarrow k < 2$。\\n综上，$k$ 的取值范围是 $k < 2$ 且 $k \\neq 1$。',
+                variant: '【变式题】若关于 $x$ 的方程 $(m-2)x^2 + 4x - 1 = 0$ 有实数根，求 $m$ 的取值范围。（提示：注意“有实数根”包含了一个根和两个根的情况！）',
+                image: null,
+                createdAt: Date.now() - 86400000 * 2, // 2天前
+                nextReview: Date.now() - 1000, // 需要立即复习
+                reviewCount: 0,
+                mastered: false
+            },
+            {
+                id: 'demo-2',
+                subject: '物理',
+                tag: '欧姆定律与动态电路',
+                reason: '缺乏解题思路/辅助线',
+                content: '在如图所示的串联电路中，电源电压保持不变。闭合开关 $S$，当滑动变阻器的滑片 $P$ 向右移动时，电流表示数变小，电压表示数变大，则电压表并联在哪个元件两端？',
+                hint: '串联电路中“分压与电阻成正比”。滑片向右移动，电流变小，说明总电阻变大了，即滑动变阻器接入电路的阻值变大了。那么谁两端的电压会变大呢？',
+                answer: '解：电流变小 $\\rightarrow$ 总电阻变大 $\\rightarrow$ 滑动变阻器阻值 $R_{滑}$ 变大。根据串联分压原理 $U = I R$，定值电阻电压 $U_{定} = I R_{定}$ 随电流变小而变小，电源总电压不变，故滑动变阻器两端电压变大。因此电压表并联在【滑动变阻器】两端。',
+                variant: '【变式题】若将上述电路改为并联电路，滑动变阻器滑片向右移动（阻值变大）时，干路电流表示数如何变化？定值电阻支路电流如何变化？',
+                image: null,
+                createdAt: Date.now() - 86400000 * 5,
+                nextReview: Date.now() + 86400000 * 2,
+                reviewCount: 2,
+                mastered: true
+            }
+        ];
+
+        let mistakes = [];
+        let currentBase64Image = null;
+
+        // ==========================================
+        // 2. 初始化与公式渲染引擎
+        // ==========================================
+        window.onload = function() {
+            loadData();
+            loadAPISettings();
+            renderMistakes();
+            updateReviewBadge();
+        };
+
+        function loadData() {
+            try {
+                const raw = localStorage.getItem(STORAGE_KEY);
+                if (raw) {
+                    mistakes = JSON.parse(raw);
+                } else {
+                    mistakes = defaultMistakes;
+                    saveData();
+                }
+            } catch (e) {
+                console.error("读取本地数据失败:", e);
+                mistakes = defaultMistakes;
+            }
+        }
+
+        function saveData() {
+            try {
+                localStorage.setItem(STORAGE_KEY, JSON.stringify(mistakes));
+                updateReviewBadge();
+            } catch (e) {
+                showToast("本地存储空间已满，请导出备份并清理部分旧图片！", "error");
+            }
+        }
+
+        // 触发 KaTeX 渲染页面上的数学公式
+        function renderMath() {
+            if (window.renderMathInElement) {
+                renderMathInElement(document.body, {
+                    delimiters: [
+                        {left: '$$', right: '$$', display: true},
+                        {left: '$', right: '$', display: false}
+                    ],
+                    throwOnError: false
+                });
+            }
+        }
+
+        // 自定义非侵入式 Toast 提示 (严禁使用 alert)
+        function showToast(message, type = 'success') {
+            const container = document.getElementById('toast-container');
+            const toast = document.createElement('div');
+            const bgColor = type === 'error' ? 'bg-rose-600' : (type === 'info' ? 'bg-indigo-600' : 'bg-emerald-600');
+            const icon = type === 'error' ? 'fa-circle-exclamation' : (type === 'info' ? 'fa-circle-info' : 'fa-circle-check');
+            
+            toast.className = `${bgColor} text-white px-4 py-3 rounded-xl shadow-lg text-sm font-medium flex items-center space-x-2 transform transition-all duration-300 translate-y-2 opacity-0`;
+            toast.innerHTML = `<i class="fa-solid ${icon}"></i><span>${message}</span>`;
+            
+            container.appendChild(toast);
+            requestAnimationFrame(() => {
+                toast.classList.remove('translate-y-2', 'opacity-0');
+            });
+
+            setTimeout(() => {
+                toast.classList.add('opacity-0', 'translate-y-2');
+                setTimeout(() => toast.remove(), 300);
+            }, 3000);
+        }
+
+        // ==========================================
+        // 3. 视图切换与错题列表渲染
+        // ==========================================
+        function switchTab(tabName) {
+            ['list', 'review', 'print'].forEach(t => {
+                document.getElementById(`view-${t}`).classList.add('hidden');
+                const btn = document.getElementById(`tab-${t}`);
+                const mobBtn = document.getElementById(`mob-tab-${t}`);
+                if (btn) {
+                    btn.classList.remove('bg-white', 'text-indigo-600', 'shadow-sm');
+                    btn.classList.add('text-slate-600');
+                }
+                if (mobBtn) {
+                    mobBtn.classList.remove('text-indigo-600', 'border-b-2', 'border-indigo-600');
+                    mobBtn.classList.add('text-slate-500');
+                }
+            });
+
+            document.getElementById(`view-${tabName}`).classList.remove('hidden');
+            const activeBtn = document.getElementById(`tab-${tabName}`);
+            const activeMobBtn = document.getElementById(`mob-tab-${tabName}`);
+            if (activeBtn) {
+                activeBtn.classList.add('bg-white', 'text-indigo-600', 'shadow-sm');
+                activeBtn.classList.remove('text-slate-600');
+            }
+            if (activeMobBtn) {
+                activeMobBtn.classList.add('text-indigo-600', 'border-b-2', 'border-indigo-600');
+                activeMobBtn.classList.remove('text-slate-500');
+            }
+
+            if (tabName === 'review') renderReviewMode();
+            if (tabName === 'print') renderPrintView();
+            setTimeout(renderMath, 50);
+        }
+
+        function renderMistakes() {
+            const grid = document.getElementById('mistakes-grid');
+            const subjectFilter = document.getElementById('filter-subject').value;
+            const statusFilter = document.getElementById('filter-status').value;
+            const keyword = document.getElementById('search-input').value.trim().toLowerCase();
+
+            document.getElementById('total-count').innerText = mistakes.length;
+
+            const filtered = mistakes.filter(m => {
+                if (subjectFilter !== 'ALL' && m.subject !== subjectFilter) return false;
+                if (statusFilter === 'MASTERED' && !m.mastered) return false;
+                if (statusFilter === 'UNMASTERED' && m.mastered) return false;
+                if (keyword) {
+                    const matchText = `${m.tag} ${m.content} ${m.reason}`.toLowerCase();
+                    if (!matchText.includes(keyword)) return false;
+                }
+                return true;
+            });
+
+            if (filtered.length === 0) {
+                grid.innerHTML = `
+                    <div class="col-span-full bg-white rounded-2xl p-12 text-center border border-slate-200 border-dashed">
+                        <div class="w-16 h-16 bg-slate-100 rounded-full flex items-center justify-center mx-auto mb-3 text-slate-400">
+                            <i class="fa-solid fa-folder-open text-2xl"></i>
+                        </div>
+                        <h3 class="text-slate-700 font-semibold">暂无符合条件的错题</h3>
+                        <p class="text-slate-400 text-sm mt-1">点击右上角“录入错题”，拍张照开始积累吧！</p>
+                    </div>`;
+                return;
+            }
+
+            grid.innerHTML = filtered.map(m => `
+                <div class="bg-white rounded-2xl p-5 shadow-sm border ${m.mastered ? 'border-emerald-200/80' : 'border-slate-200/80'} flex flex-col justify-between transition hover:shadow-md">
+                    <div>
+                        <!-- 顶部标签栏 -->
+                        <div class="flex items-center justify-between gap-2 mb-3">
+                            <div class="flex items-center flex-wrap gap-1.5">
+                                <span class="px-2.5 py-0.5 rounded-md text-xs font-bold bg-indigo-50 text-indigo-700">${m.subject}</span>
+                                <span class="px-2.5 py-0.5 rounded-md text-xs font-medium bg-slate-100 text-slate-600"># ${m.tag || '综合考点'}</span>
+                                <span class="px-2 py-0.5 rounded-md text-xs bg-amber-50 text-amber-700">${m.reason}</span>
+                            </div>
+                            <button onclick="toggleMastered('${m.id}')" class="text-xs px-2.5 py-1 rounded-full font-medium transition ${m.mastered ? 'bg-emerald-100 text-emerald-700' : 'bg-slate-100 text-slate-500 hover:bg-emerald-50 hover:text-emerald-600'}">
+                                <i class="fa-solid ${m.mastered ? 'fa-check-circle' : 'fa-circle'} mr-1"></i>${m.mastered ? '已掌握' : '待攻克'}
+                            </button>
+                        </div>
+
+                        <!-- 错题原图 (如果有) -->
+                        ${m.image ? `<div class="mb-3 rounded-xl overflow-hidden border border-slate-100 bg-slate-50"><img src="${m.image}" class="max-h-44 w-full object-contain mx-auto" alt="错题照片"></div>` : ''}
+
+                        <!-- 题干内容 -->
+                        <div class="text-sm text-slate-800 leading-relaxed mb-4 whitespace-pre-line font-medium">
+                            ${escapeHTML(m.content)}
+                        </div>
+
+                        <!-- 交互折叠区：提示 / 解析 / 变式题 -->
+                        <div class="space-y-2 border-t border-slate-100 pt-3">
+                            <!-- 1. 苏格拉底提示 -->
+                            <details class="group bg-emerald-50/60 rounded-xl border border-emerald-100/80">
+                                <summary class="px-3.5 py-2 text-xs font-semibold text-emerald-800 cursor-pointer flex items-center justify-between select-none">
+                                    <span><i class="fa-solid fa-lightbulb text-emerald-500 mr-1.5"></i>看思路提示 (不剧透答案)</span>
+                                    <i class="fa-solid fa-chevron-down text-emerald-400 group-open:rotate-180 transition-transform"></i>
+                                </summary>
+                                <div class="px-3.5 pb-3 pt-1 text-xs text-emerald-900 leading-relaxed border-t border-emerald-100/50">
+                                    ${escapeHTML(m.hint || '暂无提示')}
+                                </div>
+                            </details>
+
+                            <!-- 2. 标准解析 -->
+                            <details class="group bg-slate-50 rounded-xl border border-slate-200/60">
+                                <summary class="px-3.5 py-2 text-xs font-semibold text-slate-700 cursor-pointer flex items-center justify-between select-none">
+                                    <span><i class="fa-solid fa-key text-slate-400 mr-1.5"></i>查看标准解析与答案</span>
+                                    <i class="fa-solid fa-chevron-down text-slate-400 group-open:rotate-180 transition-transform"></i>
+                                </summary>
+                                <div class="px-3.5 pb-3 pt-1 text-xs text-slate-700 leading-relaxed whitespace-pre-line border-t border-slate-200/50">
+                                    ${escapeHTML(m.answer || '暂无解析')}
+                                </div>
+                            </details>
+
+                            <!-- 3. 举一反三变式题 -->
+                            ${m.variant ? `
+                            <details class="group bg-violet-50/60 rounded-xl border border-violet-100/80">
+                                <summary class="px-3.5 py-2 text-xs font-semibold text-violet-800 cursor-pointer flex items-center justify-between select-none">
+                                    <span><i class="fa-solid fa-code-branch text-violet-500 mr-1.5"></i>挑战 AI 变式题</span>
+                                    <i class="fa-solid fa-chevron-down text-violet-400 group-open:rotate-180 transition-transform"></i>
+                                </summary>
+                                <div class="px-3.5 pb-3 pt-1 text-xs text-violet-950 leading-relaxed border-t border-violet-100/50">
+                                    ${escapeHTML(m.variant)}
+                                </div>
+                            </details>` : ''}
+                        </div>
+                    </div>
+
+                    <!-- 底部时间与删除 -->
+                    <div class="flex items-center justify-between mt-4 pt-2 text-[11px] text-slate-400">
+                        <span>录入于 ${new Date(m.createdAt).toLocaleDateString()} · 已复习 ${m.reviewCount} 次</span>
+                        <button onclick="deleteMistake('${m.id}')" class="hover:text-rose-500 transition p-1" title="删除此题">
+                            <i class="fa-solid fa-trash-can"></i>
+                        </button>
+                    </div>
+                </div>
+            `).join('');
+
+            setTimeout(renderMath, 50);
+        }
+
+        // ==========================================
+        // 4. 艾宾浩斯遗忘曲线复习模块
+        // ==========================================
+        function updateReviewBadge() {
+            const now = Date.now();
+            const dueCount = mistakes.filter(m => !m.mastered && m.nextReview <= now).length;
+            const badge = document.getElementById('review-badge');
+            badge.innerText = dueCount;
+            badge.style.display = dueCount > 0 ? 'inline-block' : 'none';
+        }
+
+        function renderReviewMode() {
+            const container = document.getElementById('review-container');
+            const now = Date.now();
+            const dueList = mistakes.filter(m => !m.mastered && m.nextReview <= now);
+
+            if (dueList.length === 0) {
+                container.innerHTML = `
+                    <div class="bg-white rounded-2xl p-12 text-center shadow-sm border border-slate-200">
+                        <div class="w-20 h-20 bg-emerald-100 text-emerald-600 rounded-full flex items-center justify-center mx-auto mb-4 text-3xl">
+                            <i class="fa-solid fa-trophy"></i>
+                        </div>
+                        <h3 class="text-xl font-bold text-slate-800">太棒了！今日待复习错题已全部清空！</h3>
+                        <p class="text-slate-500 text-sm mt-2">艾宾浩斯记忆引擎会在明天或 3 天后再次提醒你巩固薄弱点。</p>
+                    </div>`;
+                return;
+            }
+
+            const current = dueList[0];
+            container.innerHTML = `
+                <div class="bg-white rounded-2xl p-6 sm:p-8 shadow-md border border-slate-200 space-y-6">
+                    <div class="flex justify-between items-center border-b border-slate-100 pb-4">
+                        <span class="text-xs font-bold uppercase tracking-wider text-indigo-600 bg-indigo-50 px-3 py-1 rounded-full">
+                            剩余待复习：${dueList.length} 题
+                        </span>
+                        <span class="text-xs text-slate-500">${current.subject} · ${current.tag}</span>
+                    </div>
+
+                    ${current.image ? `<img src="${current.image}" class="max-h-56 mx-auto rounded-xl border border-slate-100">` : ''}
+
+                    <div class="text-base sm:text-lg text-slate-800 font-medium leading-relaxed whitespace-pre-line">
+                        ${escapeHTML(current.content)}
+                    </div>
+
+                    <div class="space-y-3">
+                        <details class="bg-emerald-50 rounded-xl border border-emerald-200 p-4">
+                            <summary class="text-sm font-bold text-emerald-800 cursor-pointer">💡 卡壳了？点此查看分步思路提示</summary>
+                            <p class="mt-2 text-sm text-emerald-900 leading-relaxed">${escapeHTML(current.hint)}</p>
+                        </details>
+
+                        <details class="bg-slate-50 rounded-xl border border-slate-200 p-4">
+                            <summary class="text-sm font-bold text-slate-700 cursor-pointer">🔑 核对标准答案与解析</summary>
+                            <p class="mt-2 text-sm text-slate-700 leading-relaxed whitespace-pre-line">${escapeHTML(current.answer)}</p>
+                        </details>
+                    </div>
+
+                    <div class="pt-4 border-t border-slate-100">
+                        <p class="text-center text-xs text-slate-500 mb-3">请根据孩子刚才在草稿纸上的独立做题情况反馈：</p>
+                        <div class="grid grid-cols-2 gap-4">
+                            <button onclick="handleReviewResult('${current.id}', false)" class="py-3 px-4 rounded-xl bg-rose-50 hover:bg-rose-100 text-rose-700 font-bold text-sm transition flex items-center justify-center">
+                                <i class="fa-solid fa-rotate-left mr-2"></i> 还是不会 (明天再练)
+                            </button>
+                            <button onclick="handleReviewResult('${current.id}', true)" class="py-3 px-4 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-sm shadow-sm transition flex items-center justify-center">
+                                <i class="fa-solid fa-check mr-2"></i> 完全做对了 (延后复习)
+                            </button>
+                        </div>
+                    </div>
+                </div>
+            `;
+            setTimeout(renderMath, 50);
+        }
+
+        function handleReviewResult(id, success) {
+            const item = mistakes.find(m => m.id === id);
+            if (!item) return;
+
+            const dayMs = 86400000;
+            if (success) {
+                item.reviewCount += 1;
+                // 艾宾浩斯间隔递增：1天 -> 3天 -> 7天 -> 15天(掌握)
+                const intervals = [1, 3, 7, 15];
+                const nextDays = intervals[Math.min(item.reviewCount, intervals.length - 1)];
+                item.nextReview = Date.now() + nextDays * dayMs;
+                if (item.reviewCount >= 3) {
+                    item.mastered = true;
+                    showToast("恭喜！该错题已连续攻克，自动归入【已掌握】！");
+                } else {
+                    showToast(`太棒了！系统将在 ${nextDays} 天后安排下一次巩固复习。`);
+                }
+            } else {
+                item.reviewCount = 0;
+                item.nextReview = Date.now() + dayMs; // 明天继续
+                showToast("没关系，已重置记忆曲线，明天我们再战！", "info");
+            }
+
+            saveData();
+            renderMistakes();
+            renderReviewMode();
+        }
+
+        // ==========================================
+        // 5. 周末 A4 试卷打印生成
+        // ==========================================
+        function renderPrintView() {
+            const listEl = document.getElementById('print-questions-list');
+            const includeVariant = document.getElementById('print-include-variant').checked;
+            const unmastered = mistakes.filter(m => !m.mastered);
+            const targetList = unmastered.length > 0 ? unmastered : mistakes;
+
+            if (targetList.length === 0) {
+                listEl.innerHTML = `<p class="text-center text-slate-400 py-8">当前错题本为空，请先录入错题。</p>`;
+                return;
+            }
+
+            listEl.innerHTML = targetList.map((m, idx) => `
+                <div class="page-break border-b border-slate-200 pb-6">
+                    <div class="flex items-center space-x-2 mb-2">
+                        <span class="font-bold text-slate-900">第 ${idx + 1} 题</span>
+                        <span class="text-xs border border-slate-400 px-1.5 py-0.5 rounded text-slate-600">${m.subject} · ${m.tag}</span>
+                    </div>
+                    ${m.image ? `<img src="${m.image}" class="max-h-40 my-2 border border-slate-200">` : ''}
+                    <div class="text-sm text-slate-900 leading-relaxed whitespace-pre-line mb-4">
+                        ${escapeHTML(m.content)}
+                    </div>
+                    ${includeVariant && m.variant ? `
+                        <div class="bg-slate-50 p-3 rounded border border-slate-200 text-sm text-slate-800 mb-4">
+                            ${escapeHTML(m.variant)}
+                        </div>
+                    ` : ''}
+                    <!-- 留白做题区 -->
+                    <div class="h-28 border border-dashed border-slate-300 rounded-lg p-2 text-xs text-slate-300">
+                        解题过程与草稿区：
+                    </div>
+                </div>
+            `).join('');
+
+            setTimeout(renderMath, 50);
+        }
+
+        // ==========================================
+        // 6. 录入错题、图片压缩与 AI 诊断引擎
+        // ==========================================
+        function openAddModal() {
+            currentBase64Image = null;
+            document.getElementById('image-preview').classList.add('hidden');
+            document.getElementById('upload-placeholder').classList.remove('hidden');
+            document.getElementById('input-tag').value = '';
+            document.getElementById('input-content').value = '';
+            document.getElementById('input-hint').value = '';
+            document.getElementById('input-answer').value = '';
+            document.getElementById('input-variant').value = '';
+            document.getElementById('add-modal').classList.remove('hidden');
+        }
+
+        function closeAddModal() {
+            document.getElementById('add-modal').classList.add('hidden');
+        }
+
+        // 前端 Canvas 自动压缩图片，防止 LocalStorage 爆满
+        function handleImageUpload(event) {
+            const file = event.target.files[0];
+            if (!file) return;
+
+            const reader = new FileReader();
+            reader.onload = function(e) {
+                const img = new Image();
+                img.onload = function() {
+                    const canvas = document.createElement('canvas');
+                    const MAX_WIDTH = 800; // 限制最大宽度为 800px，清晰且体积小
+                    let width = img.width;
+                    let height = img.height;
+
+                    if (width > MAX_WIDTH) {
+                        height *= MAX_WIDTH / width;
+                        width = MAX_WIDTH;
+                    }
+                    canvas.width = width;
+                    canvas.height = height;
+                    const ctx = canvas.getContext('2d');
+                    ctx.drawImage(img, 0, 0, width, height);
+
+                    currentBase64Image = canvas.toDataURL('image/jpeg', 0.75);
+                    const preview = document.getElementById('image-preview');
+                    preview.src = currentBase64Image;
+                    preview.classList.remove('hidden');
+                    document.getElementById('upload-placeholder').classList.add('hidden');
+                    showToast("图片已智能压缩并加载！");
+                };
+                img.src = e.target.result;
+            };
+            reader.readAsDataURL(file);
+        }
+
+        // AI 智能诊断（支持真实 OpenAI 格式 API，未配置时提供高质量智能模拟）
+        async function triggerAIDiagnosis() {
+            const btn = document.getElementById('ai-analyze-btn');
+            const settings = JSON.parse(localStorage.getItem(SETTINGS_KEY) || '{}');
+            const currentContent = document.getElementById('input-content').value.trim();
+            const subject = document.getElementById('input-subject').value;
+
+            btn.disabled = true;
+            btn.innerHTML = `<i class="fa-solid fa-spinner fa-spin mr-1.5"></i> 正在思考...`;
+
+            try {
+                if (settings.apiKey) {
+                    // 调用真实大模型接口
+                    const apiUrl = (settings.apiUrl || 'https://api.openai.com/v1').replace(/\/$/, '') + '/chat/completions';
+                    const prompt = `你是一位资深特级教师。请分析以下${subject}错题，严格返回 JSON 格式（不要包含 markdown 代码块标记），包含字段：tag(知识点), content(整理后的题干，公式用$包裹), hint(苏格拉底式分步引导提示，绝对不要直接透露最终答案), answer(详细解析与答案), variant(一道考察相同知识点的变式练习题)。题目内容：${currentContent || '见上传的图片'}`;
+                    
+                    const messages = [{ role: "user", content: currentBase64Image ? [
+                        { type: "text", text: prompt },
+                        { type: "image_url", image_url: { url: currentBase64Image } }
+                    ] : prompt }];
+
+                    const response = await fetch(apiUrl, {
+                        method: 'POST',
+                        headers: {
+                            'Content-Type': 'application/json',
+                            'Authorization': `Bearer ${settings.apiKey}`
+                        },
+                        body: JSON.stringify({
+                            model: settings.apiModel || 'gpt-4o-mini',
+                            messages: messages,
+                            temperature: 0.3
+                        })
+                    });
+
+                    const data = await response.json();
+                    const reply = data.choices[0].message.content.replace(/```json|```/g, '').trim();
+                    const parsed = JSON.parse(reply);
+
+                    document.getElementById('input-tag').value = parsed.tag || '';
+                    if (parsed.content) document.getElementById('input-content').value = parsed.content;
+                    document.getElementById('input-hint').value = parsed.hint || '';
+                    document.getElementById('input-answer').value = parsed.answer || '';
+                    document.getElementById('input-variant').value = parsed.variant || '';
+                    showToast("AI 真实接口诊断完成！");
+                } else {
+                    // 内置智能演示模式（无需 API Key 即可体验完整流程）
+                    await new Promise(r => setTimeout(r, 900));
+                    if (!currentContent) {
+                        document.getElementById('input-content').value = "已知等腰三角形的两边长分别为 $3$ 和 $7$，求这个等腰三角形的周长。";
+                    }
+                    document.getElementById('input-tag').value = "三角形三边关系与分类讨论";
+                    document.getElementById('input-hint').value = "等腰三角形没有明确哪条边是腰，所以需要分两种情况讨论！讨论完之后，千万别忘了用“两边之和大于第三边”去检验一下能不能构成三角形哦！";
+                    document.getElementById('input-answer').value = "解：① 当腰长为 3 时，三边为 3, 3, 7。因为 3 + 3 < 7，不满足三角形三边关系，舍去；\\n② 当腰长为 7 时，三边为 7, 7, 3。满足 7 + 3 > 7，周长为 7 + 7 + 3 = 17。";
+                    document.getElementById('input-variant').value = "【变式题】若等腰三角形的一个内角为 $80^\\circ$，求它的顶角度数。（提示：注意 $80^\\circ$ 可能是顶角，也可能是底角！）";
+                    showToast("已生成 AI 示范诊断与变式题（可在设置中绑定真实 API）", "info");
+                }
+            } catch (err) {
+                console.error(err);
+                showToast("AI 接口调用失败，请检查网络或 API Key 配置", "error");
+            } finally {
+                btn.disabled = false;
+                btn.innerHTML = `<span>一键 AI 分析</span>`;
+            }
+        }
+
+        function saveMistake() {
+            const content = document.getElementById('input-content').value.trim();
+            if (!content && !currentBase64Image) {
+                showToast("请至少输入题干文字或上传一张错题照片！", "error");
+                return;
+            }
+
+            const newMistake = {
+                id: 'm-' + Date.now(),
+                subject: document.getElementById('input-subject').value,
+                tag: document.getElementById('input-tag').value.trim() || '常规考点',
+                reason: document.getElementById('input-reason').value,
+                content: content || '（见上方错题图片）',
+                hint: document.getElementById('input-hint').value.trim(),
+                answer: document.getElementById('input-answer').value.trim(),
+                variant: document.getElementById('input-variant').value.trim(),
+                image: currentBase64Image,
+                createdAt: Date.now(),
+                nextReview: Date.now(), // 新录入的错题立即进入今日复习队列
+                reviewCount: 0,
+                mastered: false
+            };
+
+            mistakes.unshift(newMistake);
+            saveData();
+            renderMistakes();
+            closeAddModal();
+            showToast("错题已成功收录！");
+        }
+
+        function toggleMastered(id) {
+            const item = mistakes.find(m => m.id === id);
+            if (item) {
+                item.mastered = !item.mastered;
+                saveData();
+                renderMistakes();
+                showToast(item.mastered ? "已标记为掌握！" : "已重新加入待攻克列表");
+            }
+        }
+
+        function deleteMistake(id) {
+            mistakes = mistakes.filter(m => m.id !== id);
+            saveData();
+            renderMistakes();
+            showToast("已删除该错题", "info");
+        }
+
+        // ==========================================
+        // 7. 设置、API 配置与 JSON 备份导入导出
+        // ==========================================
+        function openSettingsModal() {
+            document.getElementById('settings-modal').classList.remove('hidden');
+        }
+
+        function closeSettingsModal() {
+            document.getElementById('settings-modal').classList.add('hidden');
+        }
+
+        function loadAPISettings() {
+            const settings = JSON.parse(localStorage.getItem(SETTINGS_KEY) || '{}');
+            if (settings.apiUrl) document.getElementById('setting-api-url').value = settings.apiUrl;
+            if (settings.apiKey) {
+                document.getElementById('setting-api-key').value = settings.apiKey;
+                document.getElementById('ai-mode-hint').innerText = "已连接自定义大模型 API，支持真实识图诊断";
+            }
+            if (settings.apiModel) document.getElementById('setting-api-model').value = settings.apiModel;
+        }
+
+        function saveAPISettings() {
+            const settings = {
+                apiUrl: document.getElementById('setting-api-url').value.trim(),
+                apiKey: document.getElementById('setting-api-key').value.trim(),
+                apiModel: document.getElementById('setting-api-model').value.trim()
+            };
+            localStorage.setItem(SETTINGS_KEY, JSON.stringify(settings));
+            loadAPISettings();
+            closeSettingsModal();
+            showToast("API 配置已保存！");
+        }
+
+        function exportData() {
+            const dataStr = JSON.stringify(mistakes, null, 2);
+            const blob = new Blob([dataStr], { type: "application/json" });
+            const url = URL.createObjectURL(blob);
+            const a = document.createElement('a');
+            a.href = url;
+            a.download = `学霸错题本备份_${new Date().toISOString().slice(0, 10)}.json`;
+            a.click();
+            URL.revokeObjectURL(url);
+            showToast("备份文件已导出！");
+        }
+
+        function importData(event) {
+            const file = event.target.files[0];
+            if (!file) return;
+            const reader = new FileReader();
+            reader.onload = function(e) {
+                try {
+                    const imported = JSON.parse(e.target.result);
+                    if (Array.isArray(imported)) {
+                        mistakes = imported;
+                        saveData();
+                        renderMistakes();
+                        closeSettingsModal();
+                        showToast(`成功恢复 ${imported.length} 道错题！`);
+                    } else {
+                        showToast("备份文件格式不正确", "error");
+                    }
+                } catch (err) {
+                    showToast("解析备份文件失败", "error");
+                }
+            };
+            reader.readAsText(file);
+        }
+
+        // 防 XSS 转义
+        function escapeHTML(str) {
+            if (!str) return '';
+            return str.replace(/[&<>'"]/g, tag => ({
+                '&': '&amp;',
+                '<': '&lt;',
+                '>': '&gt;',
+                "'": '&#39;',
+                '"': '&quot;'
+            }[tag]));
+        }
+    </script>
+</body>
+</html>
